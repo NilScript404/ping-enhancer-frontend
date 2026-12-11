@@ -93,7 +93,3 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
-
-dependency_overrides:
-  wireguard_flutter_plus:
-    path: third_party/wireguard_flutter_plus\
