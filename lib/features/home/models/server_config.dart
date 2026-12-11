@@ -61,4 +61,12 @@ class ServerConfig {
       remainingDays: (json['remaining_days'] as num?)?.toInt() ?? 0,
     );
   }
+  bool get isUnlimited => bytesTotal == 0;
+
+  String get formattedTraffic {
+    if (isUnlimited) return 'Unlimited';
+    final usedGb = (bytesUsed / (1024 * 1024 * 1024)).toStringAsFixed(1);
+    final totalGb = (bytesTotal / (1024 * 1024 * 1024)).toStringAsFixed(1);
+    return '$usedGb / $totalGb GB';
+  }
 }
