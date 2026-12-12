@@ -1,6 +1,6 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:my_app/features/home/models/server_config.dart';
+import 'package:my_app/core/data/config_repository.dart';
 import 'package:my_app/features/features/subscription/models/subscription_history_item.dart';
 import 'package:my_app/features/features/subscription/models/subscription_plan.dart';
 
@@ -20,50 +20,20 @@ class SubscriptionApiException implements Exception {
 }
 
 class SubscriptionRepository {
+  SubscriptionRepository(
+    this._dio, {
+    required ConfigRepository configRepository,
+  }) : _configRepository = configRepository;
+
   final Dio _dio;
+  final ConfigRepository _configRepository;
 
-  /// Flip to true ONLY while testing UI before the backend endpoint is live.
-  /// Must be false before merging to main.
-  final bool useMockPlans;
-
-  SubscriptionRepository(this._dio, {this.useMockPlans = false});
+  List<ServerConfig> get currentConfigs => _configRepository.configs;
 
   /// GET /api/subscriptions/plans (public, no JWT required)
   Future<List<SubscriptionPlan>> fetchPlans() async {
-    if (useMockPlans) {
-      return const [
-        SubscriptionPlan(
-          tier: 'Pulse',
-          months: 1,
-          durationDays: 30,
-          priceCents: 499,
-          priceUsd: 4.99,
-          discountPercent: 0,
-        ),
-        SubscriptionPlan(
-          tier: 'Vortex',
-          months: 3,
-          durationDays: 90,
-          priceCents: 1199,
-          priceUsd: 11.99,
-          discountPercent: 20,
-        ),
-        SubscriptionPlan(
-          tier: 'Apex',
-          months: 6,
-          durationDays: 180,
-          priceCents: 1999,
-          priceUsd: 19.99,
-          discountPercent: 33,
-        ),
-      ];
-    }
-
     try {
       final response = await _dio.get('/api/subscriptions/plans');
-      debugPrint(
-        'GET /api/subscriptions/plans -> ${response.statusCode}: ${response.data}',
-      );
       final list = _extractList(response.data, fallbackKey: 'plans');
       return list
           .map(
@@ -73,12 +43,8 @@ class SubscriptionRepository {
       )
           .toList();
     } on DioException catch (e) {
-      debugPrint(
-        'fetchPlans DioException: ${e.type} | ${e.response?.statusCode} | ${e.response?.data}',
-      );
       throw _parseError(e, 'Failed to load subscription plans.');
     } catch (e) {
-      debugPrint('fetchPlans parse error: $e');
       throw SubscriptionApiException(
         code: 'PARSE_ERROR',
         message: 'Unexpected response format from server: $e',
@@ -100,24 +66,9 @@ class SubscriptionRepository {
 
   /// GET /api/subscriptions/configs (requires JWT)
   /// Returns null on 404 NO_ACTIVE_SUBSCRIPTION so caller falls back to Free Configs.
-  Future<List<ServerConfig>?> fetchPaidConfigs() async {
-    try {
-      final response = await _dio.get('/api/subscriptions/configs');
-      final list = _extractList(response.data, fallbackKey: 'configs');
-      return list
-          .map(
-            (e) => ServerConfig.fromJson(
-          Map<String, dynamic>.from(e as Map),
-        ),
-      )
-          .toList();
-    } on DioException catch (e) {
-      final err = _parseError(e, 'Failed to load subscription configs.');
-      if (err.statusCode == 404 && err.code == 'NO_ACTIVE_SUBSCRIPTION') {
-        return null;
-      }
-      throw err;
-    }
+  Future<List<ServerConfig>?> fetchPaidConfigs() {
+    // One central source of truth for Home, ICMP and subscription state.
+    return _configRepository.fetchSubscriptionConfigs();
   }
 
   /// GET /api/subscriptions/history (requires JWT)

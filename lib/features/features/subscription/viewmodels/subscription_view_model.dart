@@ -6,7 +6,9 @@ import 'package:my_app/features/features/subscription/repositories/subscription_
 class SubscriptionViewModel extends ChangeNotifier {
   final SubscriptionRepository _repository;
 
-  SubscriptionViewModel(this._repository);
+  SubscriptionViewModel(this._repository, {this.onPurchaseCompleted});
+
+  final Future<void> Function()? onPurchaseCompleted;
 
   List<SubscriptionPlan> _plans = [];
   bool _isLoadingPlans = false;
@@ -52,7 +54,14 @@ class SubscriptionViewModel extends ChangeNotifier {
 
     try {
       await _repository.purchasePlan(tier);
-      await loadPaidConfigs();
+      if (onPurchaseCompleted != null) {
+        await onPurchaseCompleted!.call();
+        _paidConfigs = _repository.currentConfigs;
+        _hasActiveSubscription = true;
+        notifyListeners();
+      } else {
+        await loadPaidConfigs();
+      }
       return true;
     } on SubscriptionApiException catch (e) {
       _purchaseError = e.message;

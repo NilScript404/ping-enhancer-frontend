@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'package:my_app/core/theme/app_colors.dart';
+import 'package:my_app/core/data/config_repository.dart';
 import 'package:my_app/core/theme/app_theme.dart';
 
 import 'package:my_app/features/icmp/models/ping_target.dart';
@@ -29,9 +30,9 @@ class IcmpScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: (_) {
+      create: (context) {
         final repository = IcmpRepository(
-          apiService: IcmpApiService(),
+          apiService: IcmpApiService(context.read<ConfigRepository>()),
           pingService: IcmpPingService(),
         );
 

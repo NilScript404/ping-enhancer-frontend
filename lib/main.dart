@@ -1,30 +1,85 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'core/data/config_repository.dart';
+import 'core/device/device_id_service.dart';
+import 'core/device/device_repository.dart';
 import 'core/network/api_client.dart';
+import 'core/session/session_manager.dart';
+import 'core/storage/token_storage.dart';
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/top_bar/top_bar.dart';
-import 'features/home/views/home.dart' as home;
-import 'features/icmp/views/icmp.dart' as icmp;
+import 'features/auth/repositories/auth_repository.dart';
+import 'features/auth/views/auth_screen.dart';
 import 'features/features/profile/viewmodels/profile_view_model.dart';
 import 'features/features/profile/views/profile_screen.dart';
 import 'features/features/subscription/repositories/subscription_repository.dart';
 import 'features/features/subscription/viewmodels/subscription_view_model.dart';
 import 'features/features/subscription/views/plan_screen.dart';
+import 'features/home/views/home.dart' as home;
+import 'features/icmp/views/icmp.dart' as icmp;
 
-void main() {
-  // Adjust ApiClient().dio if your api_client.dart exposes a static getter/factory
-  final subscriptionRepo = SubscriptionRepository(ApiClient.createDio());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  final tokenStorage = TokenStorage();
+  final deviceIdService = DeviceIdService(tokenStorage);
+
+  late SessionManager sessionManager;
+  ProfileViewModel? profileViewModel;
+  SubscriptionViewModel? subscriptionViewModel;
+  final apiClient = ApiClient(
+    tokenStorage: tokenStorage,
+    deviceIdService: deviceIdService,
+    onUnauthorized: () async {
+      await sessionManager.handleUnauthorized();
+      profileViewModel?.clear();
+      subscriptionViewModel?.clearSessionState();
+    },
+  );
+
+  final configRepository = ConfigRepository(apiClient.dio);
+  final authRepository = AuthRepository(
+    dio: apiClient.dio,
+    deviceIdService: deviceIdService,
+    tokenStorage: tokenStorage,
+  );
+  final deviceRepository = DeviceRepository(apiClient.dio, deviceIdService);
+
+  sessionManager = SessionManager(
+    authRepository: authRepository,
+    deviceIdService: deviceIdService,
+    deviceRepository: deviceRepository,
+    configRepository: configRepository,
+  );
+
+  final subscriptionRepository = SubscriptionRepository(
+    apiClient.dio,
+    configRepository: configRepository,
+  );
+  subscriptionViewModel = SubscriptionViewModel(
+    subscriptionRepository,
+    onPurchaseCompleted: sessionManager.refreshConfigs,
+  );
+  profileViewModel = ProfileViewModel(subscriptionRepository);
+
+  // Device registration and session restoration happen before the app's
+  // feature screens request their shared configuration data.
+  await sessionManager.initialize();
 
   runApp(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider(
-          create: (_) => SubscriptionViewModel(subscriptionRepo),
+        Provider<ApiClient>.value(value: apiClient),
+        ChangeNotifierProvider<ConfigRepository>.value(
+          value: configRepository,
+        ),        ChangeNotifierProvider<SessionManager>.value(value: sessionManager),
+        ChangeNotifierProvider<SubscriptionViewModel>.value(
+          value: subscriptionViewModel!,
         ),
-        ChangeNotifierProvider(
-          create: (_) => ProfileViewModel(subscriptionRepo),
+        ChangeNotifierProvider<ProfileViewModel>.value(
+          value: profileViewModel!,
         ),
       ],
       child: const PingEnhancer(),
@@ -42,8 +97,45 @@ class PingEnhancer extends StatefulWidget {
 class _PingEnhancerState extends State<PingEnhancer> {
   int _currentIndex = 0;
 
-  void _setTab(int index) {
-    setState(() => _currentIndex = index);
+  void _setTab(int index) => setState(() => _currentIndex = index);
+
+  Future<void> _openAuth() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const AuthScreen()),
+    );
+  }
+
+  Future<void> _logout(BuildContext context) async {
+    await context.read<SessionManager>().logout();
+    context.read<ProfileViewModel>().clear();
+    context.read<SubscriptionViewModel>().clearSessionState();
+  }
+
+  Future<void> _deleteAccount(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete account?'),
+        content: const Text(
+          'This action permanently deletes your account. Continue?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && context.mounted) {
+      await context.read<SessionManager>().deleteAccount();
+      context.read<ProfileViewModel>().clear();
+      context.read<SubscriptionViewModel>().clearSessionState();
+    }
   }
 
   @override
@@ -56,6 +148,9 @@ class _PingEnhancerState extends State<PingEnhancer> {
         body: _AppBody(
           index: _currentIndex,
           onOpenPlans: () => _setTab(2),
+          onOpenAuth: _openAuth,
+          onLogout: () => _logout(context),
+          onDeleteAccount: () => _deleteAccount(context),
         ),
         bottomNavigationBar: _BottomNav(
           index: _currentIndex,
@@ -67,36 +162,57 @@ class _PingEnhancerState extends State<PingEnhancer> {
 }
 
 class _AppBody extends StatelessWidget {
-  final int index;
-  final VoidCallback onOpenPlans;
-
   const _AppBody({
     required this.index,
     required this.onOpenPlans,
+    required this.onOpenAuth,
+    required this.onLogout,
+    required this.onDeleteAccount,
   });
+
+  final int index;
+  final VoidCallback onOpenPlans;
+  final VoidCallback onOpenAuth;
+  final VoidCallback onLogout;
+  final VoidCallback onDeleteAccount;
 
   @override
   Widget build(BuildContext context) {
-    return IndexedStack(
-      index: index,
-      children: [
-        const home.HomeScreen(),
-        const icmp.IcmpScreen(),
-        const PlansScreen(),
-        ProfileScreen(
-          isLoggedIn: false, // Set to true temporarily to preview Purchase History & Actions
-          onUpgradeTap: onOpenPlans,
-        ),
-      ],
+    return Consumer<SessionManager>(
+      builder: (context, session, _) => IndexedStack(
+        index: index,
+        children: [
+          const home.HomeScreen(),
+          const icmp.IcmpScreen(),
+          const PlansScreen(),
+          ProfileScreen(
+            isLoggedIn: session.isLoggedIn,
+            username: session.user?.name,
+            email: session.user?.email,
+            activePlanName: session.hasActiveSubscription ? 'Active plan' : null,
+            isUnlimited: session.configs.any((config) => config.isUnlimited),
+            trafficLabel: session.configs.isEmpty
+                ? null
+                : session.configs.first.formattedTraffic,
+            remainingDays: session.configs.isEmpty
+                ? null
+                : session.configs.first.remainingDays,
+            onUpgradeTap: onOpenPlans,
+            onLoginTap: onOpenAuth,
+            onLogoutTap: onLogout,
+            onDeleteAccountTap: onDeleteAccount,
+          ),
+        ],
+      ),
     );
   }
 }
 
 class _BottomNav extends StatelessWidget {
+  const _BottomNav({required this.index, required this.onChanged});
+
   final int index;
   final ValueChanged<int> onChanged;
-
-  const _BottomNav({required this.index, required this.onChanged});
 
   @override
   Widget build(BuildContext context) {

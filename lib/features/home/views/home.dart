@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'package:my_app/core/theme/app_colors.dart';
+import 'package:my_app/core/data/config_repository.dart';
+import 'package:my_app/core/network/api_client.dart';
 import 'package:my_app/features/home/models/game_item.dart';
 import 'package:my_app/features/home/models/server_config.dart';
 import 'package:my_app/features/home/repositories/home_repository.dart';
@@ -18,7 +20,12 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: (_) => HomeViewModel(repository: HomeRepository())..initialize(),
+      create: (context) => HomeViewModel(
+        repository: HomeRepository(
+          dio: context.read<ApiClient>().dio,
+          configRepository: context.read<ConfigRepository>(),
+        ),
+      )..initialize(),
       child: const _HomeScreenContent(),
     );
   }

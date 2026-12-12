@@ -12,6 +12,11 @@ class IcmpRepository {
   final IcmpApiService _apiService;
   final IcmpPingService _pingService;
 
+  void addConfigListener(void Function() listener) =>
+      _apiService.addListener(listener);
+  void removeConfigListener(void Function() listener) =>
+      _apiService.removeListener(listener);
+
   // دریافت لیست سرورها از بک‌اند
   Future<List<PingTarget>> fetchTargets() {
     return _apiService.fetchTargets();

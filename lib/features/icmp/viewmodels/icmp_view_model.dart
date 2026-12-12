@@ -7,7 +7,9 @@ import 'package:my_app/features/icmp/repositories/icmp_repository.dart';
 class IcmpViewModel extends ChangeNotifier {
   IcmpViewModel({
     required IcmpRepository repository,
-  }) : _repository = repository;
+  }) : _repository = repository {
+    _repository.addConfigListener(_handleSharedConfigsChanged);
+  }
 
   final IcmpRepository _repository;
 
@@ -25,6 +27,7 @@ class IcmpViewModel extends ChangeNotifier {
   PingFilter _filter = PingFilter.all;
   SortMetric _sortMetric = SortMetric.avg;
   bool _ascending = true;
+  bool _isDisposed = false;
 
   // -------------------------
   // Getters
@@ -43,6 +46,14 @@ class IcmpViewModel extends ChangeNotifier {
   SortMetric get sortMetric => _sortMetric;
 
   bool get ascending => _ascending;
+
+  void _handleSharedConfigsChanged() {
+    _repository.fetchTargets().then((items) {
+      if (_isDisposed) return;
+      _targets = items;
+      notifyListeners();
+    }).catchError((_) {});
+  }
 
   // -------------------------
   // Fetch Targets
@@ -243,4 +254,11 @@ class IcmpViewModel extends ChangeNotifier {
 
     return 'Best: ${best.countryCode} (${best.avg} ms)';
   }
+  @override
+  void dispose() {
+    _isDisposed = true;
+    _repository.removeConfigListener(_handleSharedConfigsChanged);
+    super.dispose();
+  }
 }
+

@@ -47,6 +47,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+
+  @override
+  void didUpdateWidget(covariant ProfileScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.isLoggedIn && widget.isLoggedIn) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) context.read<ProfileViewModel>().loadHistory();
+      });
+    }
+  }
+
   String _formatDate(DateTime? date) {
     if (date == null) return '--';
     final y = date.year.toString();

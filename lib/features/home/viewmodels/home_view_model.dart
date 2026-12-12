@@ -9,7 +9,9 @@ import 'package:my_app/features/home/repositories/home_repository.dart';
 
 class HomeViewModel extends ChangeNotifier {
   HomeViewModel({required HomeRepository repository})
-      : _repository = repository;
+      : _repository = repository {
+    _repository.addConfigListener(_handleSharedConfigsChanged);
+  }
 
   final HomeRepository _repository;
 
@@ -92,6 +94,46 @@ class HomeViewModel extends ChangeNotifier {
       );
     }
     return result;
+  }
+
+  void _handleSharedConfigsChanged() {
+    if (_isDisposed) return;
+
+    ServerConfig? previousSelected;
+    for (final server in _servers) {
+      if (server.id == _selectedServerId) {
+        previousSelected = server;
+        break;
+      }
+    }
+
+    final nextServers = List<ServerConfig>.of(_repository.currentServers);
+    ServerConfig? replacement;
+    for (final server in nextServers) {
+      if (server.id == _selectedServerId) {
+        replacement = server;
+        break;
+      }
+    }
+
+    final selectedWasReplaced = previousSelected != null &&
+        replacement != null &&
+        (previousSelected.value != replacement.value ||
+            previousSelected.routeAddress != replacement.routeAddress);
+    final selectedWasRemoved = replacement == null;
+
+    _servers = nextServers;
+    if (selectedWasRemoved) {
+      _selectedServerId = _servers.isEmpty ? null : _servers.first.id;
+    }
+
+    // Never keep an old account's tunnel running when the active config
+    // changes during login/logout or subscription expiry.
+    if ((selectedWasRemoved || selectedWasReplaced) &&
+        (isConnected || isConnecting)) {
+      unawaited(disconnectVpn());
+    }
+    _notify();
   }
 
   Future<void> initialize() async {
@@ -317,6 +359,7 @@ class HomeViewModel extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     _connectionTimer?.cancel();
+    _repository.removeConfigListener(_handleSharedConfigsChanged);
     _repository.vpnService.dispose();
     super.dispose();
   }
