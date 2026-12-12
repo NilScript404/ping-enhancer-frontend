@@ -74,7 +74,8 @@ Future<void> main() async {
         Provider<ApiClient>.value(value: apiClient),
         ChangeNotifierProvider<ConfigRepository>.value(
           value: configRepository,
-        ),        ChangeNotifierProvider<SessionManager>.value(value: sessionManager),
+        ),
+        ChangeNotifierProvider<SessionManager>.value(value: sessionManager),
         ChangeNotifierProvider<SubscriptionViewModel>.value(
           value: subscriptionViewModel!,
         ),
@@ -99,21 +100,22 @@ class _PingEnhancerState extends State<PingEnhancer> {
 
   void _setTab(int index) => setState(() => _currentIndex = index);
 
-  Future<void> _openAuth() async {
-    await Navigator.of(context).push(
+  Future<void> _openAuth(BuildContext navContext) async {
+    await Navigator.of(navContext).push(
       MaterialPageRoute<void>(builder: (_) => const AuthScreen()),
     );
   }
 
-  Future<void> _logout(BuildContext context) async {
-    await context.read<SessionManager>().logout();
-    context.read<ProfileViewModel>().clear();
-    context.read<SubscriptionViewModel>().clearSessionState();
+  Future<void> _logout(BuildContext navContext) async {
+    await navContext.read<SessionManager>().logout();
+    if (!navContext.mounted) return;
+    navContext.read<ProfileViewModel>().clear();
+    navContext.read<SubscriptionViewModel>().clearSessionState();
   }
 
-  Future<void> _deleteAccount(BuildContext context) async {
+  Future<void> _deleteAccount(BuildContext navContext) async {
     final confirmed = await showDialog<bool>(
-      context: context,
+      context: navContext,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete account?'),
         content: const Text(
@@ -131,10 +133,11 @@ class _PingEnhancerState extends State<PingEnhancer> {
         ],
       ),
     );
-    if (confirmed == true && context.mounted) {
-      await context.read<SessionManager>().deleteAccount();
-      context.read<ProfileViewModel>().clear();
-      context.read<SubscriptionViewModel>().clearSessionState();
+    if (confirmed == true && navContext.mounted) {
+      await navContext.read<SessionManager>().deleteAccount();
+      if (!navContext.mounted) return;
+      navContext.read<ProfileViewModel>().clear();
+      navContext.read<SubscriptionViewModel>().clearSessionState();
     }
   }
 
@@ -143,18 +146,20 @@ class _PingEnhancerState extends State<PingEnhancer> {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: AppTheme.dark,
-      home: Scaffold(
-        appBar: const TopBar(),
-        body: _AppBody(
-          index: _currentIndex,
-          onOpenPlans: () => _setTab(2),
-          onOpenAuth: _openAuth,
-          onLogout: () => _logout(context),
-          onDeleteAccount: () => _deleteAccount(context),
-        ),
-        bottomNavigationBar: _BottomNav(
-          index: _currentIndex,
-          onChanged: _setTab,
+      home: Builder(
+        builder: (navContext) => Scaffold(
+          appBar: const TopBar(),
+          body: _AppBody(
+            index: _currentIndex,
+            onOpenPlans: () => _setTab(2),
+            onOpenAuth: () => _openAuth(navContext),
+            onLogout: () => _logout(navContext),
+            onDeleteAccount: () => _deleteAccount(navContext),
+          ),
+          bottomNavigationBar: _BottomNav(
+            index: _currentIndex,
+            onChanged: _setTab,
+          ),
         ),
       ),
     );
