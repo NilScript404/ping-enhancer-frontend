@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:my_app/core/theme/app_colors.dart';
+import 'package:my_app/core/theme/figma_palette.dart';
 
 class FilterButton extends StatelessWidget {
   const FilterButton({
+    super.key,
     required this.title,
     required this.selected,
     required this.onTap,
@@ -14,30 +15,25 @@ class FilterButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: selected ? AppColors.caribbeanGreen : AppColors.bunkerBg,
-      borderRadius: BorderRadius.circular(999),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
-        child: Container(
-          height: 34,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: selected
-                  ? AppColors.caribbeanGreen50
-                  : AppColors.mirageBorder,
-            ),
-          ),
-          child: Text(
-            title,
-            style: TextStyle(
-              color: selected ? AppColors.blackPearl : AppColors.textMuted,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-            ),
+    final p = FigmaPalette.of(context);
+
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        height: 32,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected ? p.accent : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          title,
+          style: TextStyle(
+            color: selected ? p.onAccent : p.textMuted,
+            fontSize: 12,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
           ),
         ),
       ),

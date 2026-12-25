@@ -3,17 +3,23 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:wireguard_flutter_plus/wireguard_flutter_plus.dart';
 
+import 'package:my_app/core/settings/dns_controller.dart';
 import 'package:my_app/features/home/models/game_item.dart';
 import 'package:my_app/features/home/models/server_config.dart';
 import 'package:my_app/features/home/repositories/home_repository.dart';
 
 class HomeViewModel extends ChangeNotifier {
-  HomeViewModel({required HomeRepository repository})
-      : _repository = repository {
+  HomeViewModel({
+    required HomeRepository repository,
+    DnsController? dnsController,
+  })  : _repository = repository,
+        _dnsController = dnsController {
     _repository.addConfigListener(_handleSharedConfigsChanged);
+    _dnsController?.addListener(_handleDnsChanged);
   }
 
   final HomeRepository _repository;
+  final DnsController? _dnsController;
 
   List<ServerConfig> _servers = [];
   List<GameItem> _games = [];
@@ -51,10 +57,10 @@ class HomeViewModel extends ChangeNotifier {
   bool get isConnected => _vpnStage == VpnStage.connected;
   bool get isConnecting =>
       _vpnStage == VpnStage.connecting ||
-      _vpnStage == VpnStage.preparing ||
-      _vpnStage == VpnStage.authenticating ||
-      _vpnStage == VpnStage.waitingConnection ||
-      _vpnStage == VpnStage.reconnect;
+          _vpnStage == VpnStage.preparing ||
+          _vpnStage == VpnStage.authenticating ||
+          _vpnStage == VpnStage.waitingConnection ||
+          _vpnStage == VpnStage.reconnect;
 
   ServerConfig? get selectedServer {
     for (final server in _servers) {
@@ -90,10 +96,21 @@ class HomeViewModel extends ChangeNotifier {
 
     if (_sortByPing) {
       result.sort(
-        (a, b) => (a.pingMs ?? 999999).compareTo(b.pingMs ?? 999999),
+            (a, b) => (a.pingMs ?? 999999).compareTo(b.pingMs ?? 999999),
       );
     }
     return result;
+  }
+
+  void _handleDnsChanged() {
+    if (_isDisposed || !isConnected) return;
+    unawaited(_reconnectWithCurrentSettings());
+  }
+
+  Future<void> _reconnectWithCurrentSettings() async {
+    await disconnectVpn();
+    if (_isDisposed) return;
+    await connectToSelectedServer();
   }
 
   void _handleSharedConfigsChanged() {
@@ -127,8 +144,6 @@ class HomeViewModel extends ChangeNotifier {
       _selectedServerId = _servers.isEmpty ? null : _servers.first.id;
     }
 
-    // Never keep an old account's tunnel running when the active config
-    // changes during login/logout or subscription expiry.
     if ((selectedWasRemoved || selectedWasReplaced) &&
         (isConnected || isConnecting)) {
       unawaited(disconnectVpn());
@@ -293,6 +308,7 @@ class HomeViewModel extends ChangeNotifier {
         serverAddress: server.wireGuardEndpoint,
         config: server.value,
         includedApps: _selectedGameProcesses.toList(),
+        customDns: _dnsController?.selectedDnsIp,
       );
     } catch (error) {
       _setStage(VpnStage.disconnected);
@@ -359,6 +375,7 @@ class HomeViewModel extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     _connectionTimer?.cancel();
+    _dnsController?.removeListener(_handleDnsChanged);
     _repository.removeConfigListener(_handleSharedConfigsChanged);
     _repository.vpnService.dispose();
     super.dispose();

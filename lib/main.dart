@@ -6,9 +6,9 @@ import 'core/device/device_id_service.dart';
 import 'core/device/device_repository.dart';
 import 'core/network/api_client.dart';
 import 'core/session/session_manager.dart';
+import 'core/settings/dns_controller.dart';
 import 'core/storage/token_storage.dart';
-import 'core/theme/app_colors.dart';
-import 'core/theme/app_theme.dart';
+import 'core/theme/figma_palette.dart';
 import 'core/widgets/top_bar/top_bar.dart';
 import 'features/auth/repositories/auth_repository.dart';
 import 'features/auth/views/auth_screen.dart';
@@ -64,13 +64,17 @@ Future<void> main() async {
   );
   profileViewModel = ProfileViewModel(subscriptionRepository);
 
-  // Device registration and session restoration happen before the app's
-  // feature screens request their shared configuration data.
   await sessionManager.initialize();
 
   runApp(
     MultiProvider(
       providers: [
+        ChangeNotifierProvider<ThemeController>(
+          create: (_) => ThemeController(),
+        ),
+        ChangeNotifierProvider<DnsController>(
+          create: (_) => DnsController(),
+        ),
         Provider<ApiClient>.value(value: apiClient),
         ChangeNotifierProvider<ConfigRepository>.value(
           value: configRepository,
@@ -99,12 +103,6 @@ class _PingEnhancerState extends State<PingEnhancer> {
   int _currentIndex = 0;
 
   void _setTab(int index) => setState(() => _currentIndex = index);
-
-  Future<void> _openAuth(BuildContext navContext) async {
-    await Navigator.of(navContext).push(
-      MaterialPageRoute<void>(builder: (_) => const AuthScreen()),
-    );
-  }
 
   Future<void> _logout(BuildContext navContext) async {
     await navContext.read<SessionManager>().logout();
@@ -143,16 +141,21 @@ class _PingEnhancerState extends State<PingEnhancer> {
 
   @override
   Widget build(BuildContext context) {
+    final themeController = context.watch<ThemeController>();
+
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.dark,
+      theme: FigmaTheme.light,
+      darkTheme: FigmaTheme.dark,
+      themeMode: themeController.mode,
       home: Builder(
         builder: (navContext) => Scaffold(
           appBar: const TopBar(),
           body: _AppBody(
             index: _currentIndex,
             onOpenPlans: () => _setTab(2),
-            onOpenAuth: () => _openAuth(navContext),
+            onOpenAuth: () => _setTab(4),
+            onAuthSuccess: () => _setTab(3),
             onLogout: () => _logout(navContext),
             onDeleteAccount: () => _deleteAccount(navContext),
           ),
@@ -171,6 +174,7 @@ class _AppBody extends StatelessWidget {
     required this.index,
     required this.onOpenPlans,
     required this.onOpenAuth,
+    required this.onAuthSuccess,
     required this.onLogout,
     required this.onDeleteAccount,
   });
@@ -178,6 +182,7 @@ class _AppBody extends StatelessWidget {
   final int index;
   final VoidCallback onOpenPlans;
   final VoidCallback onOpenAuth;
+  final VoidCallback onAuthSuccess;
   final VoidCallback onLogout;
   final VoidCallback onDeleteAccount;
 
@@ -194,7 +199,7 @@ class _AppBody extends StatelessWidget {
             isLoggedIn: session.isLoggedIn,
             username: session.user?.name,
             email: session.user?.email,
-            activePlanName: session.hasActiveSubscription ? 'Active plan' : null,
+            activePlanName: session.hasActiveSubscription ? 'Active Plan' : null,
             isUnlimited: session.configs.any((config) => config.isUnlimited),
             trafficLabel: session.configs.isEmpty
                 ? null
@@ -206,6 +211,9 @@ class _AppBody extends StatelessWidget {
             onLoginTap: onOpenAuth,
             onLogoutTap: onLogout,
             onDeleteAccountTap: onDeleteAccount,
+          ),
+          AuthScreen(
+            onAuthSuccess: onAuthSuccess,
           ),
         ],
       ),
@@ -221,34 +229,68 @@ class _BottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = FigmaPalette.of(context);
+    final items = const [
+      (icon: Icons.home_outlined, activeIcon: Icons.home_rounded, label: 'Home'),
+      (icon: Icons.network_ping, activeIcon: Icons.network_ping, label: 'ICMP'),
+      (icon: Icons.credit_card_outlined, activeIcon: Icons.credit_card, label: 'Plans'),
+      (icon: Icons.person_outline, activeIcon: Icons.person, label: 'Profile'),
+      (icon: Icons.login_rounded, activeIcon: Icons.login_rounded, label: 'Login'),
+    ];
+
     return Container(
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: AppColors.mirageBorder80)),
+      decoration: BoxDecoration(
+        color: p.navBg,
+        border: Border(top: BorderSide(color: p.border, width: 1)),
       ),
-      child: NavigationBar(
-        selectedIndex: index,
-        onDestinationSelected: onChanged,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Home',
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 64,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: List.generate(items.length, (i) {
+              final selected = i == index;
+              final item = items[i];
+              return Expanded(
+                child: GestureDetector(
+                  onTap: () => onChanged(i),
+                  behavior: HitTestBehavior.opaque,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        width: 44,
+                        height: 24,
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? p.accent.withValues(alpha: 0.20)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Icon(
+                          selected ? item.activeIcon : item.icon,
+                          size: 16,
+                          color: selected ? p.accent : p.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        item.label,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w500,
+                          color: selected ? p.textPrimary : p.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
           ),
-          NavigationDestination(
-            icon: Icon(Icons.network_ping),
-            label: 'ICMP',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.diamond_outlined),
-            selectedIcon: Icon(Icons.diamond),
-            label: 'Plans',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person),
-            label: 'Profile',
-          ),
-        ],
+        ),
       ),
     );
   }
